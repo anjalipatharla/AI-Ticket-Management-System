@@ -141,6 +141,7 @@ class TicketHistorySerializer(serializers.ModelSerializer):
             "comment",
             "created_at",
         ]
+        read_only_fields = fields
 
 
 class KnowledgeCategorySerializer(serializers.ModelSerializer):
