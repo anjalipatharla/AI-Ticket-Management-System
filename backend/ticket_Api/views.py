@@ -17,6 +17,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from .notifications import send_notification_email
 
 # Accounts app imports
 from accounts.models import UserProfile
@@ -106,6 +107,18 @@ class ComplaintCreateView(generics.CreateAPIView):
                 "category": complaint.category,
                 "priority": complaint.ai_suggested_priority
             }
+        )
+        send_notification_email(
+            subject="Your complaint has been received",
+            message=(
+                f"Hello {request.user.username},\n\n"
+                "Your complaint has been submitted successfully.\n\n"
+                f"Complaint ID: {complaint.id}\n"
+                f"Category: {complaint.category}\n"
+                f"Subject: {complaint.subject}\n\n"
+                "Our support team will review your complaint."
+            ),
+            recipient_email=request.user.email,
         )
 
         # 4. Prepare API response
@@ -295,6 +308,19 @@ class ConvertComplaintToTicketView(APIView):
                     "priority": ticket.priority
                 }
             )
+            send_notification_email(
+                subject="Your complaint has been converted into a support ticket",
+                message=(
+                    f"Hello {complaint.customer.username},\n\n"
+                    "Your complaint has been successfully converted into a support ticket.\n\n"
+                    f"Complaint ID: {complaint.id}\n"
+                    f"Ticket Number: {ticket.ticket_number}\n"
+                    f"Category: {ticket.category}\n"
+                    f"Priority: {ticket.priority}\n\n"
+                    "Our support team will review your ticket and assist you."
+                ),
+                recipient_email=complaint.customer.email,
+            )
 
         return Response(
             TicketSerializer(ticket).data,
@@ -447,6 +473,25 @@ class TicketMessageListCreateView(APIView):
                             "response_status": sla.response_status
                         }
                     )
+                # Notify customer when their assigned agent replies
+        if (
+            profile
+            and profile.role == UserProfile.Role.AGENT
+            and ticket.assigned_agent_id == request.user.id
+        ):
+            send_notification_email(
+                subject="Your support agent has replied",
+                message=(
+                    f"Hello {ticket.customer.username},\n\n"
+                    "Your support agent has sent a new reply to your ticket.\n\n"
+                    f"Ticket Number: {ticket.ticket_number}\n"
+                    f"Agent: {request.user.username}\n"
+                    f"Category: {ticket.category}\n\n"
+                    "Please log in to your account to view the reply "
+                    "and continue the conversation."
+                ),
+                recipient_email=ticket.customer.email,
+            )
 
         return Response(
             TicketMessageSerializer(message).data,
@@ -523,7 +568,6 @@ class TicketDetailView(APIView):
 
 # 7. Admin and assigned Agent update ticket status and priority
 class TicketUpdateView(APIView):
-
     permission_classes = [IsAuthenticated]
 
     def patch(self, request, ticket_id):
@@ -699,6 +743,21 @@ class TicketUpdateView(APIView):
                         "new_priority": ticket.priority
                     }
                 )
+            # Notify customer when ticket status changes
+            if old_status != ticket.status:
+                send_notification_email(
+                    subject="Your support ticket status has been updated",
+                    message=(
+                        f"Hello {ticket.customer.username},\n\n"
+                        "The status of your support ticket has been updated.\n\n"
+                        f"Ticket Number: {ticket.ticket_number}\n"
+                        f"Previous Status: {old_status}\n"
+                        f"New Status: {ticket.status}\n"
+                        f"Priority: {ticket.priority}\n\n"
+                        "Please contact our support team if you need further assistance."
+                    ),
+                    recipient_email=ticket.customer.email,
+                )
 
         return Response(
             TicketSerializer(ticket).data,
@@ -760,6 +819,49 @@ class TicketAssignmentView(APIView):
                     "new_agent": new_agent.username
                 }
             )
+            # Notify customer about ticket assignment
+            send_notification_email(
+                subject="Your support ticket has been assigned",
+                message=(
+                    f"Hello {ticket.customer.username},\n\n"
+                    "Your support ticket has been assigned to a support agent.\n\n"
+                    f"Ticket Number: {ticket.ticket_number}\n"
+                    f"Assigned Agent: {new_agent.username}\n"
+                    f"Category: {ticket.category}\n"
+                    f"Priority: {ticket.priority}\n\n"
+                    "Our support team will assist you with your issue."
+                ),
+                recipient_email=ticket.customer.email,
+            )
+
+            # Notify newly assigned agent
+            send_notification_email(
+                subject="A support ticket has been assigned to you",
+                message=(
+                    f"Hello {new_agent.username},\n\n"
+                    "A support ticket has been assigned to you.\n\n"
+                    f"Ticket Number: {ticket.ticket_number}\n"
+                    f"Customer: {ticket.customer.username}\n"
+                    f"Category: {ticket.category}\n"
+                    f"Priority: {ticket.priority}\n\n"
+                    "Please review the ticket and assist the customer."
+                ),
+                recipient_email=new_agent.email,
+            )
+
+            # Notify previous agent only during reassignment
+            if old_agent:
+                send_notification_email(
+                    subject="A support ticket has been reassigned",
+                    message=(
+                        f"Hello {old_agent.username},\n\n"
+                        "A ticket previously assigned to you has been reassigned.\n\n"
+                        f"Ticket Number: {ticket.ticket_number}\n"
+                        f"New Assigned Agent: {new_agent.username}\n\n"
+                        "You are no longer responsible for this ticket."
+                    ),
+                    recipient_email=old_agent.email,
+                )
 
         return Response(
             TicketSerializer(ticket).data,
