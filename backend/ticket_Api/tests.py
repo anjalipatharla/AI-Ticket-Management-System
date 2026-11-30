@@ -3109,6 +3109,366 @@ class ComplaintAndTicketAPITests(APITestCase):
         )
         self.assertEqual(audit_log.ip_address, "127.0.0.1")
 
+    def test_agent_creating_knowledge_category_creates_audit_log(self):
+
+        agent = self.create_user(
+            "audit_category_agent",
+            UserProfile.Role.AGENT
+        )
+
+        self.client.force_authenticate(user=agent)
+
+        response = self.client.post(
+            "/api/knowledge/categories/",
+            {
+                "name": "Audit Testing",
+                "description": "Testing category audit logging."
+            },
+            format="json"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED
+        )
+
+        audit_log = AuditLog.objects.get(
+            action="KNOWLEDGE_CATEGORY_CREATED"
+        )
+
+        self.assertEqual(audit_log.actor, agent)
+        self.assertEqual(audit_log.entity_type, "KnowledgeCategory")
+        self.assertEqual(
+            audit_log.entity_id,
+            str(response.data["id"])
+        )
+
+    def test_agent_updating_knowledge_category_creates_audit_log(self):
+
+        agent = self.create_user(
+            "audit_category_update_agent",
+            UserProfile.Role.AGENT
+        )
+
+        category = KnowledgeCategory.objects.create(
+            name="Original Audit Category"
+        )
+
+        self.client.force_authenticate(user=agent)
+
+        response = self.client.patch(
+            f"/api/knowledge/categories/{category.id}/",
+            {
+                "name": "Updated Audit Category"
+            },
+            format="json"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK
+        )
+
+        audit_log = AuditLog.objects.get(
+            action="KNOWLEDGE_CATEGORY_UPDATED"
+        )
+
+        self.assertEqual(audit_log.actor, agent)
+        self.assertEqual(audit_log.entity_type, "KnowledgeCategory")
+        self.assertEqual(audit_log.entity_id, str(category.id))
+
+    def test_admin_deleting_knowledge_category_creates_audit_log(self):
+
+        admin = self.create_user(
+            "audit_category_delete_admin",
+            UserProfile.Role.ADMIN
+        )
+
+        category = KnowledgeCategory.objects.create(
+            name="Category To Delete"
+        )
+
+        self.client.force_authenticate(user=admin)
+
+        response = self.client.delete(
+            f"/api/knowledge/categories/{category.id}/"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_204_NO_CONTENT
+        )
+
+        audit_log = AuditLog.objects.get(
+            action="KNOWLEDGE_CATEGORY_DELETED"
+        )
+
+        self.assertEqual(audit_log.actor, admin)
+        self.assertEqual(audit_log.entity_type, "KnowledgeCategory")
+        self.assertEqual(audit_log.entity_id, str(category.id))
+
+        self.assertFalse(
+            KnowledgeCategory.objects.filter(id=category.id).exists()
+        )
+
+    def test_agent_creating_knowledge_article_creates_audit_log(self):
+
+        agent = self.create_user(
+            "audit_article_create_agent",
+            UserProfile.Role.AGENT
+        )
+
+        category = KnowledgeCategory.objects.create(
+            name="Article Audit Category"
+        )
+
+        self.client.force_authenticate(user=agent)
+
+        response = self.client.post(
+            "/api/knowledge/articles/",
+            {
+                "title": "Audit Testing Article",
+                "content": "Testing article creation audit logging.",
+                "category": category.id
+            },
+            format="json"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED
+        )
+
+        audit_log = AuditLog.objects.get(
+            action="KNOWLEDGE_ARTICLE_CREATED"
+        )
+
+        self.assertEqual(audit_log.actor, agent)
+        self.assertEqual(audit_log.entity_type, "KnowledgeArticle")
+        self.assertEqual(
+            audit_log.entity_id,
+            str(response.data["id"])
+        )
+        self.assertEqual(
+            audit_log.metadata["title"],
+            "Audit Testing Article"
+        )
+
+    def test_agent_updating_knowledge_article_creates_audit_log(self):
+
+        agent = self.create_user(
+            "audit_article_update_agent",
+            UserProfile.Role.AGENT
+        )
+
+        category = KnowledgeCategory.objects.create(
+            name="Article Update Category"
+        )
+
+        article = KnowledgeArticle.objects.create(
+            title="Original Article",
+            content="Original article content.",
+            category=category,
+            author=agent
+        )
+
+        self.client.force_authenticate(user=agent)
+
+        response = self.client.patch(
+            f"/api/knowledge/articles/{article.id}/",
+            {
+                "title": "Updated Article"
+            },
+            format="json"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK
+        )
+
+        audit_log = AuditLog.objects.get(
+            action="KNOWLEDGE_ARTICLE_UPDATED"
+        )
+
+        self.assertEqual(audit_log.actor, agent)
+        self.assertEqual(audit_log.entity_type, "KnowledgeArticle")
+        self.assertEqual(audit_log.entity_id, str(article.id))
+        self.assertEqual(
+            audit_log.metadata["title"],
+            "Updated Article"
+        )
+
+    def test_admin_deleting_knowledge_article_creates_audit_log(self):
+
+        admin = self.create_user(
+            "audit_article_delete_admin",
+            UserProfile.Role.ADMIN
+        )
+
+        category = KnowledgeCategory.objects.create(
+            name="Article Delete Category"
+        )
+
+        article = KnowledgeArticle.objects.create(
+            title="Article To Delete",
+            content="This article will be deleted.",
+            category=category,
+            author=admin
+        )
+
+        self.client.force_authenticate(user=admin)
+
+        response = self.client.delete(
+            f"/api/knowledge/articles/{article.id}/"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_204_NO_CONTENT
+        )
+
+        audit_log = AuditLog.objects.get(
+            action="KNOWLEDGE_ARTICLE_DELETED"
+        )
+
+        self.assertEqual(audit_log.actor, admin)
+        self.assertEqual(audit_log.entity_type, "KnowledgeArticle")
+        self.assertEqual(audit_log.entity_id, str(article.id))
+
+        self.assertFalse(
+            KnowledgeArticle.objects.filter(id=article.id).exists()
+        )
+
+    def test_agent_creating_faq_creates_audit_log(self):
+
+        agent = self.create_user(
+            "audit_faq_create_agent",
+            UserProfile.Role.AGENT
+        )
+
+        category = KnowledgeCategory.objects.create(
+            name="FAQ Audit Category"
+        )
+
+        self.client.force_authenticate(user=agent)
+
+        response = self.client.post(
+            "/api/faqs/",
+            {
+                "question": "How do I reset my password?",
+                "answer": "Use the forgot password option.",
+                "category": category.id
+            },
+            format="json"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED
+        )
+
+        audit_log = AuditLog.objects.get(
+            action="FAQ_CREATED"
+        )
+
+        self.assertEqual(audit_log.actor, agent)
+        self.assertEqual(audit_log.entity_type, "FAQ")
+        self.assertEqual(
+            audit_log.entity_id,
+            str(response.data["id"])
+        )
+        self.assertEqual(
+            audit_log.metadata["question"],
+            "How do I reset my password?"
+        )
+
+    def test_agent_updating_faq_creates_audit_log(self):
+
+        agent = self.create_user(
+            "audit_faq_update_agent",
+            UserProfile.Role.AGENT
+        )
+
+        category = KnowledgeCategory.objects.create(
+            name="FAQ Update Category"
+        )
+
+        faq = FAQ.objects.create(
+            question="Original question?",
+            answer="Original answer.",
+            category=category,
+            author=agent
+        )
+
+        self.client.force_authenticate(user=agent)
+
+        response = self.client.patch(
+            f"/api/faqs/{faq.id}/",
+            {
+                "question": "Updated question?"
+            },
+            format="json"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK
+        )
+
+        audit_log = AuditLog.objects.get(
+            action="FAQ_UPDATED"
+        )
+
+        self.assertEqual(audit_log.actor, agent)
+        self.assertEqual(audit_log.entity_type, "FAQ")
+        self.assertEqual(audit_log.entity_id, str(faq.id))
+        self.assertEqual(
+            audit_log.metadata["question"],
+            "Updated question?"
+        )
+
+    def test_admin_deleting_faq_creates_audit_log(self):
+
+        admin = self.create_user(
+            "audit_faq_delete_admin",
+            UserProfile.Role.ADMIN
+        )
+
+        category = KnowledgeCategory.objects.create(
+            name="FAQ Delete Category"
+        )
+
+        faq = FAQ.objects.create(
+            question="Question to delete?",
+            answer="This FAQ will be deleted.",
+            category=category,
+            author=admin
+        )
+
+        self.client.force_authenticate(user=admin)
+
+        response = self.client.delete(
+            f"/api/faqs/{faq.id}/"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_204_NO_CONTENT
+        )
+
+        audit_log = AuditLog.objects.get(
+            action="FAQ_DELETED"
+        )
+
+        self.assertEqual(audit_log.actor, admin)
+        self.assertEqual(audit_log.entity_type, "FAQ")
+        self.assertEqual(audit_log.entity_id, str(faq.id))
+
+        self.assertFalse(
+            FAQ.objects.filter(id=faq.id).exists()
+        )
+
     def test_customer_cannot_view_audit_logs(self):
 
         customer = self.create_user(

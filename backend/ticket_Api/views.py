@@ -1000,6 +1000,18 @@ class KnowledgeCategoryListCreateView(generics.ListCreateAPIView):
 
         return [IsAuthenticated()]
 
+    def perform_create(self, serializer):
+
+        category = serializer.save()
+
+        log_audit_event(
+            request=self.request,
+            action="KNOWLEDGE_CATEGORY_CREATED",
+            entity_type="KnowledgeCategory",
+            entity_id=category.id,
+            description="Knowledge base category created."
+        )
+
 
 class KnowledgeArticleListCreateView(generics.ListCreateAPIView):
 
@@ -1032,7 +1044,20 @@ class KnowledgeArticleListCreateView(generics.ListCreateAPIView):
         return [IsAuthenticated()]
 
     def perform_create(self, serializer):
-        serializer.save(author=self.request.user)
+
+        article = serializer.save(author=self.request.user)
+
+        log_audit_event(
+            request=self.request,
+            action="KNOWLEDGE_ARTICLE_CREATED",
+            entity_type="KnowledgeArticle",
+            entity_id=article.id,
+            description="Knowledge base article created.",
+            metadata={
+                "title": article.title,
+                "category": article.category.name
+            }
+        )
 
 
 class FAQListCreateView(generics.ListCreateAPIView):
@@ -1066,7 +1091,20 @@ class FAQListCreateView(generics.ListCreateAPIView):
         return [IsAuthenticated()]
 
     def perform_create(self, serializer):
-        serializer.save(author=self.request.user)
+
+        faq = serializer.save(author=self.request.user)
+
+        log_audit_event(
+            request=self.request,
+            action="FAQ_CREATED",
+            entity_type="FAQ",
+            entity_id=faq.id,
+            description="FAQ created.",
+            metadata={
+                "question": faq.question,
+                "category": faq.category.name
+            }
+        )
 
 
 class KnowledgeCategoryDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -1084,8 +1122,41 @@ class KnowledgeCategoryDetailView(generics.RetrieveUpdateDestroyAPIView):
 
         return [IsAuthenticated()]
 
+    def perform_update(self, serializer):
+
+        category = serializer.save()
+
+        log_audit_event(
+            request=self.request,
+            action="KNOWLEDGE_CATEGORY_UPDATED",
+            entity_type="KnowledgeCategory",
+            entity_id=category.id,
+            description="Knowledge base category updated."
+        )
+
+    def perform_destroy(self, instance):
+
+        category_id = instance.id
+        category_name = instance.name
+
+        with transaction.atomic():
+
+            instance.delete()
+
+            log_audit_event(
+                request=self.request,
+                action="KNOWLEDGE_CATEGORY_DELETED",
+                entity_type="KnowledgeCategory",
+                entity_id=category_id,
+                description="Knowledge base category deleted.",
+                metadata={
+                    "category_name": category_name
+                }
+            )
+
 
 class KnowledgeArticleDetailView(generics.RetrieveUpdateDestroyAPIView):
+
     def retrieve(self, request, *args, **kwargs):
         article = self.get_object()
 
@@ -1125,6 +1196,45 @@ class KnowledgeArticleDetailView(generics.RetrieveUpdateDestroyAPIView):
             return [IsApplicationAdmin()]
 
         return [IsAuthenticated()]
+
+    def perform_update(self, serializer):
+
+        article = serializer.save()
+
+        log_audit_event(
+            request=self.request,
+            action="KNOWLEDGE_ARTICLE_UPDATED",
+            entity_type="KnowledgeArticle",
+            entity_id=article.id,
+            description="Knowledge base article updated.",
+            metadata={
+                "title": article.title,
+                "category": article.category.name,
+                "status": article.status
+            }
+        )
+
+    def perform_destroy(self, instance):
+
+        article_id = instance.id
+        article_title = instance.title
+        category_name = instance.category.name
+
+        with transaction.atomic():
+
+            instance.delete()
+
+            log_audit_event(
+                request=self.request,
+                action="KNOWLEDGE_ARTICLE_DELETED",
+                entity_type="KnowledgeArticle",
+                entity_id=article_id,
+                description="Knowledge base article deleted.",
+                metadata={
+                    "title": article_title,
+                    "category": category_name
+                }
+            )
 
 
 class FAQDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -1167,6 +1277,45 @@ class FAQDetailView(generics.RetrieveUpdateDestroyAPIView):
             return [IsApplicationAdmin()]
 
         return [IsAuthenticated()]
+
+    def perform_update(self, serializer):
+
+        faq = serializer.save()
+
+        log_audit_event(
+            request=self.request,
+            action="FAQ_UPDATED",
+            entity_type="FAQ",
+            entity_id=faq.id,
+            description="FAQ updated.",
+            metadata={
+                "question": faq.question,
+                "category": faq.category.name,
+                "status": faq.status
+            }
+        )
+
+    def perform_destroy(self, instance):
+
+        faq_id = instance.id
+        faq_question = instance.question
+        category_name = instance.category.name
+
+        with transaction.atomic():
+
+            instance.delete()
+
+            log_audit_event(
+                request=self.request,
+                action="FAQ_DELETED",
+                entity_type="FAQ",
+                entity_id=faq_id,
+                description="FAQ deleted.",
+                metadata={
+                    "question": faq_question,
+                    "category": category_name
+                }
+            )
 
 
 class KnowledgeArticlePublishView(generics.GenericAPIView):
