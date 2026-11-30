@@ -1,5 +1,11 @@
 from django.urls import path
-
+from .analytics import (
+    DashboardAnalyticsView,
+    TicketAnalyticsView,
+    AgentAnalyticsView,
+    SLAAnalyticsView,
+    TrendAnalyticsView,
+)
 from .views import (
     ComplaintCreateView,
     MyComplaintsView,
@@ -90,5 +96,30 @@ urlpatterns = [
         "admin/audit-logs/",
         AuditLogListView.as_view(),
         name="audit-log-list"
+    ),
+    path(
+        "analytics/dashboard/",
+        DashboardAnalyticsView.as_view(),
+        name="dashboard-analytics",
+    ),
+    path(
+        "analytics/tickets/",
+        TicketAnalyticsView.as_view(),
+        name="ticket-analytics",
+    ),
+    path(
+        "analytics/agents/",
+        AgentAnalyticsView.as_view(),
+        name="agent-analytics",
+    ),
+    path(
+        "analytics/sla/",
+        SLAAnalyticsView.as_view(),
+        name="sla-analytics",
+    ),
+    path(
+        "analytics/trends/",
+        TrendAnalyticsView.as_view(),
+        name="trend-analytics",
     ),
 ]
