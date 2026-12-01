@@ -58,11 +58,12 @@ class NotificationTriggerTests(APITestCase):
 
         self.client.force_authenticate(user=agent)
 
-        response = self.client.post(
-            f"/api/complaints/{complaint_id}/convert/",
-            {},
-            format="json"
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                f"/api/complaints/{complaint_id}/convert/",
+                {},
+                format="json"
+            )
 
         self.assertEqual(
             response.status_code,
@@ -146,11 +147,12 @@ class NotificationTriggerTests(APITestCase):
 
         self.client.force_authenticate(user=admin)
 
-        response = self.client.patch(
-            f"/api/tickets/{ticket.id}/assign/",
-            {"agent_id": new_agent.id},
-            format="json"
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.patch(
+                f"/api/tickets/{ticket.id}/assign/",
+                {"agent_id": new_agent.id},
+                format="json"
+            )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(mock_email.call_count, 3)
 
@@ -198,11 +200,12 @@ class NotificationTriggerTests(APITestCase):
 
         self.client.force_authenticate(user=agent)
 
-        response = self.client.patch(
-            f"/api/tickets/{ticket.id}/update/",
-            {"status": "IN_PROGRESS"},
-            format="json"
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.patch(
+                f"/api/tickets/{ticket.id}/update/",
+                {"status": "IN_PROGRESS"},
+                format="json"
+            )
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 

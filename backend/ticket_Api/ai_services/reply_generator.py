@@ -16,6 +16,7 @@ def get_gemini_client():
     client = genai.Client(
         api_key=settings.GEMINI_API_KEY,
         http_options=types.HttpOptions(
+            timeout=30_000,
             retry_options=types.HttpRetryOptions(
                 attempts=3,
                 initial_delay=1,

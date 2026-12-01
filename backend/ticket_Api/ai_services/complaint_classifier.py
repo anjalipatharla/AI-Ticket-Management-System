@@ -25,6 +25,7 @@ def classify_complaint(subject, description):
     client = genai.Client(
         api_key=settings.GEMINI_API_KEY,
         http_options=types.HttpOptions(
+            timeout=30_000,
             retry_options=types.HttpRetryOptions(
                 attempts=3,
                 initial_delay=1,
@@ -71,7 +72,10 @@ def classify_complaint(subject, description):
     )
 
     end_time = time.perf_counter()
-    print(f"Gemini API response time: {end_time - start_time:.2f} seconds")
+    logger.info(
+        "Gemini complaint classification completed in %.2f seconds",
+        end_time - start_time
+    )
 
     if not interaction.output_text:
         raise ValueError("Gemini returned an empty response.")

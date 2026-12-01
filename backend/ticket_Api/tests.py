@@ -92,6 +92,58 @@ class ComplaintAndTicketAPITests(APITestCase):
             Complaint.Status.PENDING
         )
 
+    @patch(
+        "ticket_Api.views.classify_complaint",
+        side_effect=Exception("Gemini API unavailable")
+    )
+    def test_customer_complaint_uses_fallback_when_ai_fails(
+        self, mock_classify
+    ):
+        customer = self.create_user(
+            "customer_ai_failure",
+            UserProfile.Role.CUSTOMER
+        )
+
+        self.client.force_authenticate(user=customer)
+
+        response = self.client.post(
+            "/api/complaints/",
+            {
+                "subject": "Payment problem",
+                "description": "Payment was deducted.",
+                "category": "BILLING"
+            },
+            format="json"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED
+        )
+
+        complaint = Complaint.objects.get(
+            customer=customer
+        )
+
+        self.assertEqual(
+            complaint.category,
+            "OTHER"
+        )
+        self.assertEqual(
+            complaint.ai_suggested_priority,
+            "MEDIUM"
+        )
+        self.assertEqual(
+            complaint.ai_sentiment,
+            "NEUTRAL"
+        )
+        self.assertEqual(
+            complaint.ai_summary,
+            "AI classification is currently unavailable."
+        )
+
+        mock_classify.assert_called_once()
+
     # 2. Agent cannot submit a customer complaint
     def test_agent_cannot_submit_complaint(self):
         agent = self.create_user(
