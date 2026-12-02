@@ -1352,32 +1352,55 @@ class KnowledgeArticlePublishView(generics.GenericAPIView):
 
     def post(self, request, *args, **kwargs):
 
-        article = self.get_object()
+        with transaction.atomic():
 
-        if article.status == KnowledgeArticle.Status.PUBLISHED:
-            return Response(
-                {"message": "Article is already published."},
-                status=status.HTTP_400_BAD_REQUEST
+            lookup_url_kwarg = self.lookup_url_kwarg or self.lookup_field
+            lookup_value = self.kwargs[lookup_url_kwarg]
+
+            queryset = self.filter_queryset(
+                self.get_queryset().select_for_update()
             )
 
-        article.status = KnowledgeArticle.Status.PUBLISHED
-        article.published_at = timezone.now()
-        article.save(update_fields=["status", "published_at", "updated_at"])
-        log_audit_event(
-            request=request,
-            action="KNOWLEDGE_ARTICLE_PUBLISHED",
-            entity_type="KnowledgeArticle",
-            entity_id=article.id,
-            description="Knowledge base article published."
-        )
+            article = queryset.filter(
+                **{self.lookup_field: lookup_value}
+            ).first()
 
-        return Response(
-            {
-                "message": "Article published successfully.",
-                "article": self.get_serializer(article).data
-            },
-            status=status.HTTP_200_OK
-        )
+            if article is None:
+                return Response(
+                    {"detail": "Not found."},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+
+            self.check_object_permissions(request, article)
+
+            if article.status == KnowledgeArticle.Status.PUBLISHED:
+                return Response(
+                    {"message": "Article is already published."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            article.status = KnowledgeArticle.Status.PUBLISHED
+            article.published_at = timezone.now()
+
+            article.save(
+                update_fields=["status", "published_at", "updated_at"]
+            )
+
+            log_audit_event(
+                request=request,
+                action="KNOWLEDGE_ARTICLE_PUBLISHED",
+                entity_type="KnowledgeArticle",
+                entity_id=article.id,
+                description="Knowledge base article published."
+            )
+
+            return Response(
+                {
+                    "message": "Article published successfully.",
+                    "article": self.get_serializer(article).data
+                },
+                status=status.HTTP_200_OK
+            )
 
 
 class FAQPublishView(generics.GenericAPIView):
@@ -1388,32 +1411,55 @@ class FAQPublishView(generics.GenericAPIView):
 
     def post(self, request, *args, **kwargs):
 
-        faq = self.get_object()
+        with transaction.atomic():
 
-        if faq.status == FAQ.Status.PUBLISHED:
-            return Response(
-                {"message": "FAQ is already published."},
-                status=status.HTTP_400_BAD_REQUEST
+            lookup_url_kwarg = self.lookup_url_kwarg or self.lookup_field
+            lookup_value = self.kwargs[lookup_url_kwarg]
+
+            queryset = self.filter_queryset(
+                self.get_queryset().select_for_update()
             )
 
-        faq.status = FAQ.Status.PUBLISHED
-        faq.published_at = timezone.now()
-        faq.save(update_fields=["status", "published_at", "updated_at"])
-        log_audit_event(
-            request=request,
-            action="FAQ_PUBLISHED",
-            entity_type="FAQ",
-            entity_id=faq.id,
-            description="FAQ published successfully."
-        )
+            faq = queryset.filter(
+                **{self.lookup_field: lookup_value}
+            ).first()
 
-        return Response(
-            {
-                "message": "FAQ published successfully.",
-                "faq": self.get_serializer(faq).data
-            },
-            status=status.HTTP_200_OK
-        )
+            if faq is None:
+                return Response(
+                    {"detail": "Not found."},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+
+            self.check_object_permissions(request, faq)
+
+            if faq.status == FAQ.Status.PUBLISHED:
+                return Response(
+                    {"message": "FAQ is already published."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            faq.status = FAQ.Status.PUBLISHED
+            faq.published_at = timezone.now()
+
+            faq.save(
+                update_fields=["status", "published_at", "updated_at"]
+            )
+
+            log_audit_event(
+                request=request,
+                action="FAQ_PUBLISHED",
+                entity_type="FAQ",
+                entity_id=faq.id,
+                description="FAQ published successfully."
+            )
+
+            return Response(
+                {
+                    "message": "FAQ published successfully.",
+                    "faq": self.get_serializer(faq).data
+                },
+                status=status.HTTP_200_OK
+            )
 
 
 class AuditLogListView(generics.ListAPIView):
