@@ -2,6 +2,7 @@
 # Standard Python imports
 from datetime import timedelta
 from django.utils import timezone
+from django.db.models import F
 
 # Django imports
 from django.core.exceptions import PermissionDenied
@@ -1183,8 +1184,9 @@ class KnowledgeArticleDetailView(generics.RetrieveUpdateDestroyAPIView):
     def retrieve(self, request, *args, **kwargs):
         article = self.get_object()
 
-        article.views_count += 1
-        article.save(update_fields=["views_count"])
+        type(article).objects.filter(pk=article.pk).update(
+            views_count=F("views_count") + 1
+        )
 
         serializer = self.get_serializer(article)
         return Response(serializer.data)
@@ -1264,8 +1266,9 @@ class FAQDetailView(generics.RetrieveUpdateDestroyAPIView):
     def retrieve(self, request, *args, **kwargs):
         faq = self.get_object()
 
-        faq.views_count += 1
-        faq.save(update_fields=["views_count"])
+        type(faq).objects.filter(pk=faq.pk).update(
+            views_count=F("views_count") + 1
+        )
 
         serializer = self.get_serializer(faq)
         return Response(serializer.data)

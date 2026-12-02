@@ -1829,6 +1829,36 @@ class ComplaintAndTicketAPITests(APITestCase):
             self.assertIn("Published Account Article", titles)
             self.assertIn("Draft Account Article", titles)
             self.assertEqual(len(titles), 2)
+
+    def test_knowledge_article_detail_increments_views_count(self):
+        agent = self.create_user(
+            "article_views_agent",
+            UserProfile.Role.AGENT
+        )
+
+        category = KnowledgeCategory.objects.create(
+            name="Article Views",
+            description="View counter test"
+        )
+
+        article = KnowledgeArticle.objects.create(
+            title="Article View Counter Test",
+            content="Testing article views.",
+            category=category,
+            author=agent,
+            status=KnowledgeArticle.Status.PUBLISHED
+        )
+
+        self.client.force_authenticate(user=agent)
+
+        response = self.client.get(
+            f"/api/knowledge/articles/{article.id}/"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        article.refresh_from_db()
+        self.assertEqual(article.views_count, 1)
         # 47. Customer cannot access a Draft Knowledge Article
 
     def test_customer_cannot_access_draft_knowledge_article(self):
@@ -2339,7 +2369,37 @@ class ComplaintAndTicketAPITests(APITestCase):
             self.assertIn("Published FAQ question?", questions)
             self.assertIn("Draft FAQ question?", questions)
             self.assertEqual(len(questions), 2)
-    # 58. Customer cannot access a Draft FAQ
+
+    def test_faq_detail_increments_views_count(self):
+        agent = self.create_user(
+            "faq_views_agent",
+            UserProfile.Role.AGENT
+        )
+
+        category = KnowledgeCategory.objects.create(
+            name="FAQ Views",
+            description="FAQ view counter test"
+        )
+
+        faq = FAQ.objects.create(
+            question="Does the FAQ counter work?",
+            answer="This is a view counter test.",
+            category=category,
+            author=agent,
+            status=FAQ.Status.PUBLISHED
+        )
+
+        self.client.force_authenticate(user=agent)
+
+        response = self.client.get(
+            f"/api/faqs/{faq.id}/"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        faq.refresh_from_db()
+        self.assertEqual(faq.views_count, 1)
+        # 58. Customer cannot access a Draft FAQ
 
     def test_customer_cannot_access_draft_faq(self):
 
