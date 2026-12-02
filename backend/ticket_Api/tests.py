@@ -1329,6 +1329,87 @@ class ComplaintAndTicketAPITests(APITestCase):
             TicketEscalation.objects.filter(ticket=ticket).count(),
             0
         )
+    # 38. Escalation levels progress as overdue duration increases
+
+    def test_monitor_escalation_levels_progress_over_time(self):
+
+        customer = self.create_user(
+            "progress_customer",
+            UserProfile.Role.CUSTOMER
+        )
+
+        agent = self.create_user(
+            "progress_agent",
+            UserProfile.Role.AGENT
+        )
+
+        ticket = self.create_ticket(customer, agent)
+        sla = self.create_sla_for_ticket(ticket)
+
+        now = timezone.now()
+        sla.response_deadline = now - timedelta(minutes=10)
+        sla.resolution_deadline = now + timedelta(hours=2)
+
+        sla.save(
+            update_fields=[
+                "response_deadline",
+                "resolution_deadline"
+            ]
+        )
+
+        # First run: 10 minutes overdue -> Level 1
+        process_sla_monitoring(now=now)
+
+        levels = set(
+            TicketEscalation.objects.filter(
+                ticket=ticket,
+                reason=TicketEscalation.Reason.RESPONSE_BREACHED
+            ).values_list("level", flat=True)
+        )
+
+        self.assertEqual(
+            levels,
+            {TicketEscalation.Level.LEVEL_1}
+        )
+
+        # Second run: 40 minutes overdue -> Levels 1 and 2
+        later = now + timedelta(minutes=30)
+        process_sla_monitoring(now=later)
+
+        levels = set(
+            TicketEscalation.objects.filter(
+                ticket=ticket,
+                reason=TicketEscalation.Reason.RESPONSE_BREACHED
+            ).values_list("level", flat=True)
+        )
+
+        self.assertEqual(
+            levels,
+            {
+                TicketEscalation.Level.LEVEL_1,
+                TicketEscalation.Level.LEVEL_2
+            }
+        )
+
+        # Third run: 75 minutes overdue -> Levels 1, 2 and 3
+        later = now + timedelta(minutes=65)
+        process_sla_monitoring(now=later)
+
+        levels = set(
+            TicketEscalation.objects.filter(
+                ticket=ticket,
+                reason=TicketEscalation.Reason.RESPONSE_BREACHED
+            ).values_list("level", flat=True)
+        )
+
+        self.assertEqual(
+            levels,
+            {
+                TicketEscalation.Level.LEVEL_1,
+                TicketEscalation.Level.LEVEL_2,
+                TicketEscalation.Level.LEVEL_3
+            }
+        )
 
         # 38. Reopening a resolved ticket resets resolution SLA
 

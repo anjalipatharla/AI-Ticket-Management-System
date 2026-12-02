@@ -78,44 +78,58 @@ def process_sla_monitoring(now=None):
         "tickets_checked": 0,
     }
 
-    sla_ids = TicketSLA.objects.values_list(
-        "id",
-        flat=True
-    )
+    batch_size = 50
+    last_sla_id = 0
 
-    for sla_id in sla_ids:
+    while True:
 
         with transaction.atomic():
 
-            sla = (
+            slas = list(
                 TicketSLA.objects
+                .filter(id__gt=last_sla_id)
                 .select_for_update()
                 .select_related("ticket")
-                .get(id=sla_id)
+                .order_by("id")[:batch_size]
             )
 
-            ticket = sla.ticket
-            results["tickets_checked"] += 1
+            if not slas:
+                break
 
-            # ---------------------------------
-            # 1. Check Response SLA
-            # ---------------------------------
+            for sla in slas:
 
-            if sla.first_response_at:
+                last_sla_id = sla.id
+                ticket = sla.ticket
+                results["tickets_checked"] += 1
 
-                # First response was recorded.
-                if sla.first_response_at <= sla.response_deadline:
+                # 1. Check Response SLA
 
-                    sla.response_status = TicketSLA.Status.MET
+                if sla.first_response_at:
 
-                else:
+                    if sla.first_response_at <= sla.response_deadline:
+                        sla.response_status = TicketSLA.Status.MET
+
+                    else:
+                        sla.response_status = TicketSLA.Status.BREACHED
+                        results["response_breaches"] += 1
+
+                        overdue_duration = (
+                            sla.first_response_at - sla.response_deadline
+                        )
+
+                        results["escalations_created"] += (
+                            create_sla_escalations(
+                                sla,
+                                TicketEscalation.Reason.RESPONSE_BREACHED,
+                                overdue_duration
+                            )
+                        )
+
+                elif now > sla.response_deadline:
 
                     sla.response_status = TicketSLA.Status.BREACHED
-                    results["response_breaches"] += 1
 
-                    overdue_duration = (
-                        sla.first_response_at - sla.response_deadline
-                    )
+                    overdue_duration = now - sla.response_deadline
 
                     results["escalations_created"] += (
                         create_sla_escalations(
@@ -125,42 +139,39 @@ def process_sla_monitoring(now=None):
                         )
                     )
 
-            elif now > sla.response_deadline:
+                    results["response_breaches"] += 1
 
-                # No response before deadline.
-                sla.response_status = TicketSLA.Status.BREACHED
+                # 2. Check Resolution SLA
 
-                overdue_duration = now - sla.response_deadline
+                if sla.resolved_at:
 
-                results["escalations_created"] += (
-                    create_sla_escalations(
-                        sla,
-                        TicketEscalation.Reason.RESPONSE_BREACHED,
-                        overdue_duration
-                    )
-                )
+                    if sla.resolved_at <= sla.resolution_deadline:
+                        sla.resolution_status = TicketSLA.Status.MET
 
-                results["response_breaches"] += 1
+                    else:
+                        sla.resolution_status = TicketSLA.Status.BREACHED
+                        results["resolution_breaches"] += 1
 
-            # ---------------------------------
-            # 2. Check Resolution SLA
-            # ---------------------------------
+                        overdue_duration = (
+                            sla.resolved_at - sla.resolution_deadline
+                        )
 
-            if sla.resolved_at:
+                        results["escalations_created"] += (
+                            create_sla_escalations(
+                                sla,
+                                TicketEscalation.Reason.RESOLUTION_BREACHED,
+                                overdue_duration
+                            )
+                        )
 
-                # Ticket was resolved or closed.
-                if sla.resolved_at <= sla.resolution_deadline:
-
-                    sla.resolution_status = TicketSLA.Status.MET
-
-                else:
+                elif ticket.status not in [
+                    Ticket.Status.RESOLVED,
+                    Ticket.Status.CLOSED
+                ] and now > sla.resolution_deadline:
 
                     sla.resolution_status = TicketSLA.Status.BREACHED
-                    results["resolution_breaches"] += 1
 
-                    overdue_duration = (
-                        sla.resolved_at - sla.resolution_deadline
-                    )
+                    overdue_duration = now - sla.resolution_deadline
 
                     results["escalations_created"] += (
                         create_sla_escalations(
@@ -170,39 +181,19 @@ def process_sla_monitoring(now=None):
                         )
                     )
 
-            elif ticket.status not in [
-                Ticket.Status.RESOLVED,
-                Ticket.Status.CLOSED
-            ] and now > sla.resolution_deadline:
+                    results["resolution_breaches"] += 1
 
-                # Ticket remains unresolved after deadline.
-                sla.resolution_status = TicketSLA.Status.BREACHED
+                # 3. Record last monitoring time
 
-                overdue_duration = now - sla.resolution_deadline
+                sla.last_checked_at = now
 
-                results["escalations_created"] += (
-                    create_sla_escalations(
-                        sla,
-                        TicketEscalation.Reason.RESOLUTION_BREACHED,
-                        overdue_duration
-                    )
+                sla.save(
+                    update_fields=[
+                        "response_status",
+                        "resolution_status",
+                        "last_checked_at",
+                        "updated_at",
+                    ]
                 )
-
-                results["resolution_breaches"] += 1
-
-            # ---------------------------------
-            # 3. Record last monitoring time
-            # ---------------------------------
-
-            sla.last_checked_at = now
-
-            sla.save(
-                update_fields=[
-                    "response_status",
-                    "resolution_status",
-                    "last_checked_at",
-                    "updated_at",
-                ]
-            )
 
     return results
