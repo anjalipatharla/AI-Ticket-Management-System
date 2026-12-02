@@ -38,7 +38,8 @@ class AuthenticationAndAuthorizationTests(APITestCase):
 
     def verify_google(self, claims):
         return (
-            patch("accounts.serializers.config", return_value="test-google-client"),
+            patch("accounts.serializers.config",
+                  return_value="test-google-client"),
             patch(
                 "accounts.serializers.id_token.verify_oauth2_token",
                 return_value=claims,
@@ -63,7 +64,8 @@ class AuthenticationAndAuthorizationTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertIn("access", response.data)
         self.assertIn("refresh", response.data)
-        self.assertEqual(response.data["user"]["role"], UserProfile.Role.CUSTOMER)
+        self.assertEqual(response.data["user"]
+                         ["role"], UserProfile.Role.CUSTOMER)
 
         user = User.objects.get(username="newcustomer")
         self.assertEqual(user.email, "new.customer@example.com")
@@ -85,7 +87,8 @@ class AuthenticationAndAuthorizationTests(APITestCase):
         )
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(User.objects.filter(email__iexact="same@example.com").count(), 1)
+        self.assertEqual(User.objects.filter(
+            email__iexact="same@example.com").count(), 1)
 
     def test_username_password_login_returns_jwt(self):
         user = self.make_user("loginuser", "login@example.com")
@@ -353,6 +356,49 @@ class AuthenticationAndAuthorizationTests(APITestCase):
         user.refresh_from_db()
         self.assertTrue(user.check_password(new_password))
 
+    def test_reset_password_rejects_invalid_token(self):
+        user = self.make_user("invalidreset", "invalidreset@example.com")
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        original_password = user.password
+        new_password = "An0ther$trong_Password_2026!!"
+
+        response = self.client.post(
+            "/api/accounts/reset-password/",
+            {
+                "uid": uid,
+                "token": "invalid-token",
+                "new_password": new_password,
+                "confirm_password": new_password,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        user.refresh_from_db()
+        self.assertEqual(user.password, original_password)
+
+    @override_settings(PASSWORD_RESET_TIMEOUT=-1)
+    def test_reset_password_rejects_expired_token(self):
+        user = self.make_user("expiredreset", "expiredreset@example.com")
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        token = default_token_generator.make_token(user)
+        original_password = user.password
+        new_password = "An0ther$trong_Password_2026!!"
+
+        response = self.client.post(
+            "/api/accounts/reset-password/",
+            {
+                "uid": uid,
+                "token": token,
+                "new_password": new_password,
+                "confirm_password": new_password,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        user.refresh_from_db()
+        self.assertEqual(user.password, original_password)
 
     def test_password_reset_blacklists_outstanding_refresh_tokens(self):
         user = self.make_user("revoketokens", "revoke@example.com")
@@ -377,7 +423,6 @@ class AuthenticationAndAuthorizationTests(APITestCase):
         self.assertTrue(
             BlacklistedToken.objects.filter(token__jti=token_jti).exists()
         )
-
 
     def test_email_login_returns_jwt(self):
         user = self.make_user("emailuser", "email-login@example.com")

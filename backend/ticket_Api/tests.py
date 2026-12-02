@@ -3942,3 +3942,18 @@ class ComplaintAndTicketAPITests(APITestCase):
         self.assertEqual(ticket.customer, customer)
         self.assertEqual(ticket.assigned_agent, agent)
         self.assertEqual(ticket.ticket_number, original_number)
+
+    def test_unauthenticated_user_cannot_access_protected_ticket_endpoints(self):
+        endpoints = [
+            ("/api/complaints/", "post"),
+            ("/api/tickets/", "get"),
+            ("/api/complaints/my/", "get"),
+        ]
+
+        for url, method in endpoints:
+            with self.subTest(url=url):
+                response = getattr(self.client, method)(url)
+                self.assertEqual(
+                    response.status_code,
+                    status.HTTP_401_UNAUTHORIZED
+                )
