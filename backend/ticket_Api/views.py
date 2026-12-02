@@ -475,26 +475,27 @@ class TicketMessageListCreateView(APIView):
                             "response_status": sla.response_status
                         }
                     )
-                # Notify customer when their assigned agent replies
+        # Notify customer only after the database transaction commits
         if (
             profile
             and profile.role == UserProfile.Role.AGENT
             and ticket.assigned_agent_id == request.user.id
         ):
-            send_notification_email(
-                subject="Your support agent has replied",
-                message=(
-                    f"Hello {ticket.customer.username},\n\n"
-                    "Your support agent has sent a new reply to your ticket.\n\n"
-                    f"Ticket Number: {ticket.ticket_number}\n"
-                    f"Agent: {request.user.username}\n"
-                    f"Category: {ticket.category}\n\n"
-                    "Please log in to your account to view the reply "
-                    "and continue the conversation."
-                ),
-                recipient_email=ticket.customer.email,
+            transaction.on_commit(
+                lambda: send_notification_email(
+                    subject="Your support agent has replied",
+                    message=(
+                        f"Hello {ticket.customer.username},\n\n"
+                        "Your support agent has sent a new reply to your ticket.\n\n"
+                        f"Ticket Number: {ticket.ticket_number}\n"
+                        f"Agent: {request.user.username}\n"
+                        f"Category: {ticket.category}\n\n"
+                        "Please log in to your account to view the reply "
+                        "and continue the conversation."
+                    ),
+                    recipient_email=ticket.customer.email,
+                )
             )
-
         return Response(
             TicketMessageSerializer(message).data,
             status=status.HTTP_201_CREATED
