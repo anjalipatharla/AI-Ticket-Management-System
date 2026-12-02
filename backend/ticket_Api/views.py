@@ -109,17 +109,19 @@ class ComplaintCreateView(generics.CreateAPIView):
                 "priority": complaint.ai_suggested_priority
             }
         )
-        send_notification_email(
-            subject="Your complaint has been received",
-            message=(
-                f"Hello {request.user.username},\n\n"
-                "Your complaint has been submitted successfully.\n\n"
-                f"Complaint ID: {complaint.id}\n"
-                f"Category: {complaint.category}\n"
-                f"Subject: {complaint.subject}\n\n"
-                "Our support team will review your complaint."
-            ),
-            recipient_email=request.user.email,
+        transaction.on_commit(
+            lambda: send_notification_email(
+                subject="Your complaint has been received",
+                message=(
+                    f"Hello {request.user.username},\n\n"
+                    "Your complaint has been submitted successfully.\n\n"
+                    f"Complaint ID: {complaint.id}\n"
+                    f"Category: {complaint.category}\n"
+                    f"Subject: {complaint.subject}\n\n"
+                    "Our support team will review your complaint."
+                ),
+                recipient_email=request.user.email,
+            )
         )
 
         # 4. Prepare API response
