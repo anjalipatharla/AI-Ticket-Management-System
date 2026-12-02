@@ -1442,7 +1442,8 @@ class ComplaintAndTicketAPITests(APITestCase):
         sla.refresh_from_db()
         self.assertIsNotNone(sla.resolved_at)
 
-        # Reopen the ticket
+        # Reopen the ticket and start a fresh resolution SLA
+        reopen_started_at = timezone.now()
         response = self.client.patch(
             f"/api/tickets/{ticket.id}/update/",
             {"status": "IN_PROGRESS"},
@@ -1457,6 +1458,17 @@ class ComplaintAndTicketAPITests(APITestCase):
         self.assertEqual(
             sla.resolution_status,
             TicketSLA.Status.PENDING
+        )
+        self.assertGreater(
+            sla.resolution_deadline,
+            reopen_started_at
+        )
+
+        self.assertEqual(
+            sla.resolution_deadline,
+            sla.last_checked_at + timedelta(
+                minutes=sla.resolution_target_minutes
+            )
         )
 
     # 39. Changing ticket priority recalculates SLA deadlines
@@ -1486,6 +1498,9 @@ class ComplaintAndTicketAPITests(APITestCase):
         self.assertIsNotNone(new_policy)
 
         self.client.force_authenticate(user=agent)
+
+        # Record when the priority change is requested
+        priority_changed_at = timezone.now()
 
         response = self.client.patch(
             f"/api/tickets/{ticket.id}/update/",
@@ -1517,17 +1532,17 @@ class ComplaintAndTicketAPITests(APITestCase):
             new_policy.resolution_time_minutes
         )
 
-        # Verify recalculated deadlines
-        self.assertEqual(
+        # Verify new deadlines start from the priority-change time
+        self.assertGreaterEqual(
             sla.response_deadline,
-            ticket.created_at + timedelta(
+            priority_changed_at + timedelta(
                 minutes=new_policy.response_time_minutes
             )
         )
 
-        self.assertEqual(
+        self.assertGreaterEqual(
             sla.resolution_deadline,
-            ticket.created_at + timedelta(
+            priority_changed_at + timedelta(
                 minutes=new_policy.resolution_time_minutes
             )
         )

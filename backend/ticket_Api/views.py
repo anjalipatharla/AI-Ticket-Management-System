@@ -602,70 +602,83 @@ class TicketUpdateView(APIView):
             old_priority = ticket.priority
 
             ticket = serializer.save()
-
             # Recalculate SLA when ticket priority changes
             if old_priority != ticket.priority:
-                sla = TicketSLA.objects.select_for_update().filter(ticket=ticket).first()
+                sla = TicketSLA.objects.select_for_update().filter(
+                    ticket=ticket
+                ).first()
+
                 if sla:
                     new_policy = SLAPolicy.objects.filter(
-                        priority=ticket.priority, is_active=True).first()
+                        priority=ticket.priority,
+                        is_active=True
+                    ).first()
 
                     if not new_policy:
                         raise ValidationError(
-                            {"priority": "No active SLA policy exists for this priority."}
+                            {
+                                "priority": (
+                                    "No active SLA policy exists for this priority."
+                                )
+                            }
                         )
+
+                    now = timezone.now()
 
                     sla.policy = new_policy
                     sla.response_target_minutes = new_policy.response_time_minutes
                     sla.resolution_target_minutes = new_policy.resolution_time_minutes
-
-                    sla.response_deadline = (
-                        ticket.created_at + timedelta(minutes=new_policy.response_time_minutes))
-
-                    sla.resolution_deadline = (
-                        ticket.created_at
-                        + timedelta(minutes=new_policy.resolution_time_minutes)
-                    )
-                    now = timezone.now()
                     sla.last_checked_at = now
 
-                    if sla.first_response_at:
-                        sla.response_status = (
-                            TicketSLA.Status.MET
-                            if sla.first_response_at <= sla.response_deadline
-                            else TicketSLA.Status.BREACHED
+                    # Restart response SLA only if the first response has not happened.
+                    if not sla.first_response_at:
+                        sla.response_deadline = (
+                            now + timedelta(
+                                minutes=new_policy.response_time_minutes
+                            )
                         )
+                        sla.response_status = TicketSLA.Status.PENDING
 
-                    if sla.resolved_at:
-                        sla.resolution_status = (
-                            TicketSLA.Status.MET
-                            if sla.resolved_at <= sla.resolution_deadline
-                            else TicketSLA.Status.BREACHED
+                    # Restart resolution SLA only if the ticket is not resolved.
+                    if not sla.resolved_at:
+                        sla.resolution_deadline = (
+                            now + timedelta(
+                                minutes=new_policy.resolution_time_minutes
+                            )
                         )
+                        sla.resolution_status = TicketSLA.Status.PENDING
+
                     sla.save()
 
-            # Reset resolution SLA when a resolved/closed ticket is reopened
+            # Start a fresh resolution SLA when a ticket is reopened
             if (
-                    old_status in [
-                        Ticket.Status.RESOLVED,
-                        Ticket.Status.CLOSED
-                    ]
+                old_status in [
+                    Ticket.Status.RESOLVED,
+                    Ticket.Status.CLOSED
+                ]
                 and ticket.status not in [
-                        Ticket.Status.RESOLVED,
-                        Ticket.Status.CLOSED
+                    Ticket.Status.RESOLVED,
+                    Ticket.Status.CLOSED
                 ]
             ):
-
-                sla = TicketSLA.objects.select_for_update().filter(ticket=ticket).first()
+                sla = TicketSLA.objects.select_for_update().filter(
+                    ticket=ticket
+                ).first()
 
                 if sla:
+                    now = timezone.now()
+
                     sla.resolved_at = None
+                    sla.resolution_deadline = (
+                        now + timedelta(minutes=sla.resolution_target_minutes)
+                    )
                     sla.resolution_status = TicketSLA.Status.PENDING
-                    sla.last_checked_at = timezone.now()
+                    sla.last_checked_at = now
 
                     sla.save(
                         update_fields=[
                             "resolved_at",
+                            "resolution_deadline",
                             "resolution_status",
                             "last_checked_at",
                             "updated_at"
