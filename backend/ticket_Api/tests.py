@@ -92,6 +92,91 @@ class ComplaintAndTicketAPITests(APITestCase):
             Complaint.Status.PENDING
         )
 
+    def test_complaint_rejects_empty_subject(self):
+        customer = self.create_user(
+            "empty_subject_user", UserProfile.Role.CUSTOMER)
+        self.client.force_authenticate(user=customer)
+
+        response = self.client.post(
+            "/api/complaints/",
+            {
+                "subject": "",
+                "description": "Payment was deducted."
+            },
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(Complaint.objects.count(), 0)
+
+    def test_complaint_rejects_empty_description(self):
+        customer = self.create_user(
+            "empty_desc_user", UserProfile.Role.CUSTOMER)
+        self.client.force_authenticate(user=customer)
+
+        response = self.client.post(
+            "/api/complaints/",
+            {
+                "subject": "Payment problem",
+                "description": ""
+            },
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(Complaint.objects.count(), 0)
+
+    def test_complaint_rejects_subject_over_200_characters(self):
+        customer = self.create_user(
+            "long_subject_user", UserProfile.Role.CUSTOMER)
+        self.client.force_authenticate(user=customer)
+
+        response = self.client.post(
+            "/api/complaints/",
+            {
+                "subject": "A" * 201,
+                "description": "Payment was deducted."
+            },
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(Complaint.objects.count(), 0)
+
+    @patch(
+        "ticket_Api.views.classify_complaint",
+        side_effect=Exception("Simulated AI failure")
+    )
+    def test_customer_cannot_override_read_only_complaint_fields(self, mock_ai):
+        customer = self.create_user(
+            "readonly_fields_user", UserProfile.Role.CUSTOMER)
+        self.client.force_authenticate(user=customer)
+
+        response = self.client.post(
+            "/api/complaints/",
+            {
+                "subject": "Payment problem",
+                "description": "Payment was deducted.",
+                "status": "RESOLVED",
+                "ai_suggested_priority": "CRITICAL",
+                "ai_sentiment": "NEGATIVE",
+                "ai_summary": "Fake AI summary"
+            },
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+        complaint = Complaint.objects.get(customer=customer)
+
+        self.assertEqual(complaint.status, Complaint.Status.PENDING)
+        self.assertEqual(complaint.ai_suggested_priority, "MEDIUM")
+        self.assertEqual(complaint.ai_sentiment, "NEUTRAL")
+        self.assertEqual(
+            complaint.ai_summary,
+            "AI classification is currently unavailable."
+        )
+
     @patch(
         "ticket_Api.views.classify_complaint",
         side_effect=Exception("Gemini API unavailable")
@@ -697,6 +782,62 @@ class ComplaintAndTicketAPITests(APITestCase):
         self.assertEqual(
             response.status_code, status.HTTP_400_BAD_REQUEST
         )
+
+    def test_admin_cannot_assign_ticket_to_inactive_agent(self):
+        customer = self.create_user("customer16", UserProfile.Role.CUSTOMER)
+        agent = self.create_user("agent15", UserProfile.Role.AGENT)
+        admin = self.create_user("admin6", UserProfile.Role.ADMIN)
+
+        agent.is_active = False
+        agent.save(update_fields=["is_active"])
+
+        ticket = self.create_ticket(customer, agent)
+
+        self.client.force_authenticate(user=admin)
+
+        response = self.client.patch(
+            f"/api/tickets/{ticket.id}/assign/",
+            {"agent_id": agent.id},
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_admin_cannot_assign_ticket_to_nonexistent_agent(self):
+        customer = self.create_user("customer17", UserProfile.Role.CUSTOMER)
+        agent = self.create_user("agent16", UserProfile.Role.AGENT)
+        admin = self.create_user("admin7", UserProfile.Role.ADMIN)
+
+        ticket = self.create_ticket(customer, agent)
+
+        self.client.force_authenticate(user=admin)
+
+        response = self.client.patch(
+            f"/api/tickets/{ticket.id}/assign/",
+            {"agent_id": 999999},
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_admin_cannot_reassign_ticket_to_same_agent(self):
+        customer = self.create_user("customer18", UserProfile.Role.CUSTOMER)
+        agent = self.create_user("agent17", UserProfile.Role.AGENT)
+        admin = self.create_user("admin8", UserProfile.Role.ADMIN)
+
+        ticket = self.create_ticket(customer, agent)
+
+        self.client.force_authenticate(user=admin)
+
+        response = self.client.patch(
+            f"/api/tickets/{ticket.id}/assign/",
+            {"agent_id": agent.id},
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(TicketHistory.objects.filter(
+            ticket=ticket).count(), 0)
 
     # 24. Users with access can view ticket history
     def test_ticket_history_access_and_tracking(self):
@@ -3707,3 +3848,97 @@ class ComplaintAndTicketAPITests(APITestCase):
             response.status_code,
             status.HTTP_200_OK
         )
+
+    def test_empty_ticket_message_is_rejected(self):
+        customer = self.create_user(
+            "empty_msg_customer", UserProfile.Role.CUSTOMER)
+        agent = self.create_user("empty_msg_agent", UserProfile.Role.AGENT)
+        ticket = self.create_ticket(customer, agent)
+
+        self.client.force_authenticate(user=customer)
+
+        response = self.client.post(
+            f"/api/tickets/{ticket.id}/messages/",
+            {"message": ""},
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(TicketMessage.objects.filter(
+            ticket=ticket).count(), 0)
+
+    def test_message_sender_cannot_be_spoofed(self):
+        customer = self.create_user(
+            "spoof_customer", UserProfile.Role.CUSTOMER)
+        agent = self.create_user("spoof_agent", UserProfile.Role.AGENT)
+        ticket = self.create_ticket(customer, agent)
+
+        self.client.force_authenticate(user=customer)
+
+        response = self.client.post(
+            f"/api/tickets/{ticket.id}/messages/",
+            {
+                "message": "Please check my issue.",
+                "sender": agent.id,
+                "ticket": ticket.id
+            },
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+        message = TicketMessage.objects.get(ticket=ticket)
+
+        self.assertEqual(message.sender, customer)
+        self.assertEqual(message.ticket, ticket)
+
+    def test_invalid_ticket_status_is_rejected(self):
+        customer = self.create_user(
+            "invalid_status_customer", UserProfile.Role.CUSTOMER)
+        agent = self.create_user(
+            "invalid_status_agent", UserProfile.Role.AGENT)
+        admin = self.create_user(
+            "invalid_status_admin", UserProfile.Role.ADMIN)
+
+        ticket = self.create_ticket(customer, agent)
+        self.client.force_authenticate(user=admin)
+
+        response = self.client.patch(
+            f"/api/tickets/{ticket.id}/update/",
+            {"status": "INVALID_STATUS"},
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_ticket_update_cannot_change_protected_fields(self):
+        customer = self.create_user(
+            "protected_customer", UserProfile.Role.CUSTOMER)
+        other_customer = self.create_user(
+            "other_protected_customer", UserProfile.Role.CUSTOMER)
+        agent = self.create_user("protected_agent", UserProfile.Role.AGENT)
+        other_agent = self.create_user(
+            "other_protected_agent", UserProfile.Role.AGENT)
+        admin = self.create_user("protected_admin", UserProfile.Role.ADMIN)
+
+        ticket = self.create_ticket(customer, agent)
+        original_number = ticket.ticket_number
+
+        self.client.force_authenticate(user=admin)
+
+        response = self.client.patch(
+            f"/api/tickets/{ticket.id}/update/",
+            {
+                "customer": other_customer.id,
+                "assigned_agent": other_agent.id,
+                "ticket_number": "FAKE-123"
+            },
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.customer, customer)
+        self.assertEqual(ticket.assigned_agent, agent)
+        self.assertEqual(ticket.ticket_number, original_number)
