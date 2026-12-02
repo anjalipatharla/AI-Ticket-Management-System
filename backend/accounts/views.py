@@ -1,4 +1,5 @@
 from django.shortcuts import get_object_or_404
+from django.db import transaction
 from rest_framework import generics, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -160,42 +161,56 @@ class UserRoleUpdateView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        profile = get_object_or_404(
-            UserProfile.objects.select_related("user"),
-            user_id=user_id,
-        )
-        serializer = UserRoleUpdateSerializer(
-            profile,
-            data=request.data,
-            partial=True,
-        )
-        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            active_admins = list(
+                UserProfile.objects.select_for_update()
+                .filter(
+                    role=UserProfile.Role.ADMIN,
+                    user__is_active=True,
+                )
+                .order_by("pk")
+            )
 
-        new_role = serializer.validated_data["role"]
-        if (
-            profile.role == UserProfile.Role.ADMIN
-            and new_role != UserProfile.Role.ADMIN
-        ):
-            active_admin_count = UserProfile.objects.filter(
-                role=UserProfile.Role.ADMIN,
-                user__is_active=True,
-            ).count()
-            if active_admin_count <= 1:
+            profile = get_object_or_404(
+                UserProfile.objects.select_for_update().select_related("user"),
+                user_id=user_id,
+            )
+
+            serializer = UserRoleUpdateSerializer(
+                profile,
+                data=request.data,
+                partial=True,
+            )
+            serializer.is_valid(raise_exception=True)
+
+            new_role = serializer.validated_data["role"]
+
+            if (
+                profile.role == UserProfile.Role.ADMIN
+                and new_role != UserProfile.Role.ADMIN
+                and len(active_admins) <= 1
+            ):
                 return Response(
-                    {"detail": "The last active Application Admin cannot be removed."},
+                    {
+                        "detail": (
+                            "The last active Application Admin "
+                            "cannot be removed."
+                        )
+                    },
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-        profile = serializer.save()
-        return Response(
-            {
-                "message": "User role updated successfully.",
-                "user_id": profile.user_id,
-                "username": profile.user.username,
-                "role": profile.role,
-            },
-            status=status.HTTP_200_OK,
-        )
+            profile = serializer.save()
+
+            return Response(
+                {
+                    "message": "User role updated successfully.",
+                    "user_id": profile.user_id,
+                    "username": profile.user.username,
+                    "role": profile.role,
+                },
+                status=status.HTTP_200_OK,
+            )
 
 
 class LoginView(TokenObtainPairView):

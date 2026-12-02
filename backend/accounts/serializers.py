@@ -43,7 +43,8 @@ class RegisterSerializer(serializers.Serializer):
         if not value:
             raise serializers.ValidationError("Username is required.")
         if User.objects.filter(username__iexact=value).exists():
-            raise serializers.ValidationError("This username is already taken.")
+            raise serializers.ValidationError(
+                "This username is already taken.")
         return value
 
     def validate_email(self, value):
@@ -131,7 +132,8 @@ class LogoutSerializer(serializers.Serializer):
 
 class UserProfileSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source="user.username", read_only=True)
-    first_name = serializers.CharField(source="user.first_name", read_only=True)
+    first_name = serializers.CharField(
+        source="user.first_name", read_only=True)
     last_name = serializers.CharField(source="user.last_name", read_only=True)
     email = serializers.EmailField(source="user.email", read_only=True)
 
@@ -170,7 +172,10 @@ class ForgotPasswordSerializer(serializers.Serializer):
 
     def validate_email(self, value):
         value = value.strip().lower()
-        self.user = User.objects.filter(email__iexact=value).first()
+        self.user = User.objects.filter(
+            email__iexact=value,
+            is_active=True,
+        ).first()
         return value
 
     def save(self):
@@ -238,15 +243,29 @@ class ResetPasswordSerializer(serializers.Serializer):
         self.user = user
         return data
 
+    @transaction.atomic
     def save(self):
-        self.user.set_password(self.validated_data["new_password"])
-        self.user.save(update_fields=["password"])
+        user = User.objects.select_for_update().get(pk=self.user.pk)
 
-        # Revoke all outstanding refresh tokens after a password change.
-        for outstanding_token in OutstandingToken.objects.filter(user=self.user):
-            BlacklistedToken.objects.get_or_create(token=outstanding_token)
+        # Recheck the token while holding the user row lock.
+        if not default_token_generator.check_token(
+            user,
+            self.validated_data["token"],
+        ):
+            raise serializers.ValidationError({
+                "token": "Invalid or expired password reset token."
+            })
 
-        return self.user
+        user.set_password(self.validated_data["new_password"])
+        user.save(update_fields=["password"])
+
+        # Revoke all outstanding refresh tokens.
+        for outstanding_token in OutstandingToken.objects.filter(user=user):
+            BlacklistedToken.objects.get_or_create(
+                token=outstanding_token
+            )
+
+        return user
 
 
 class GoogleTokenSerializer(serializers.Serializer):
