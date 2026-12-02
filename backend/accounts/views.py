@@ -1,15 +1,3 @@
-from django.shortcuts import get_object_or_404
-from django.db import transaction
-from rest_framework import generics, status
-from rest_framework.permissions import AllowAny, IsAuthenticated
-from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
-from rest_framework.views import APIView
-from rest_framework_simplejwt.tokens import RefreshToken
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
-
-from .models import UserProfile
-from .permissions import IsApplicationAdmin
 from .serializers import (
     EmailOrUsernameTokenObtainPairSerializer,
     ForgotPasswordSerializer,
@@ -21,6 +9,20 @@ from .serializers import (
     UserProfileSerializer,
     UserRoleUpdateSerializer,
 )
+from .permissions import IsApplicationAdmin
+from .models import UserProfile
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework.views import APIView
+from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.response import Response
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework import generics, status
+from django.db import transaction
+from django.shortcuts import get_object_or_404
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class RegisterView(generics.GenericAPIView):
@@ -35,6 +37,12 @@ class RegisterView(generics.GenericAPIView):
         user = serializer.save()
         refresh = RefreshToken.for_user(user)
         profile = user.profile
+
+        logger.info(
+            "User registered successfully. user_id=%s role=%s",
+            user.id,
+            profile.role
+        )
 
         return Response(
             {
@@ -64,6 +72,10 @@ class LogoutView(APIView):
         )
         serializer.is_valid(raise_exception=True)
         result = serializer.save()
+        logger.info(
+            "User logged out successfully. user_id=%s",
+            request.user.id
+        )
         return Response(result, status=status.HTTP_200_OK)
 
 
@@ -88,6 +100,7 @@ class ForgotPasswordView(APIView):
         serializer = ForgotPasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        logger.info("Password reset request processed.")
 
         return Response(
             {
@@ -109,6 +122,7 @@ class ResetPasswordView(APIView):
         serializer = ResetPasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        logger.info("Password reset completed successfully.")
 
         return Response(
             {"message": "Password has been reset successfully."},
@@ -125,7 +139,9 @@ class GoogleLoginView(generics.GenericAPIView):
     def post(self, request):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        return Response(serializer.save(), status=status.HTTP_200_OK)
+        response_data = serializer.save()
+        logger.info("Google login completed successfully.")
+        return Response(response_data, status=status.HTTP_200_OK)
 
 
 class GoogleLinkView(generics.GenericAPIView):
@@ -141,6 +157,10 @@ class GoogleLinkView(generics.GenericAPIView):
         )
         serializer.is_valid(raise_exception=True)
         identity = serializer.save()
+        logger.info(
+            "Google account linked successfully. user_id=%s",
+            request.user.id
+        )
 
         return Response(
             {
@@ -199,8 +219,18 @@ class UserRoleUpdateView(APIView):
                     },
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-
+            old_role = profile.role
             profile = serializer.save()
+            transaction.on_commit(
+                lambda old=old_role, new=profile.role: logger.info(
+                    "User role updated successfully. "
+                    "target_user_id=%s old_role=%s new_role=%s admin_id=%s",
+                    profile.user_id,
+                    old,
+                    new,
+                    request.user.id
+                )
+            )
 
             return Response(
                 {

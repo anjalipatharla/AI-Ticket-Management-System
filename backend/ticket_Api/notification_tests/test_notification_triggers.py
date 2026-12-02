@@ -86,15 +86,17 @@ class NotificationTriggerTests(APITestCase):
 
         self.client.force_authenticate(user=customer)
 
-        response = self.client.post(
-            "/api/complaints/",
-            {
-                "subject": "Payment problem",
-                "description": "Payment was deducted but order not confirmed.",
-                "category": "BILLING"
-            },
-            format="json"
-        )
+        # Replace the original POST section with this
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                "/api/complaints/",
+                {
+                    "subject": "Payment problem",
+                    "description": "Payment was deducted but order not confirmed.",
+                    "category": "BILLING"
+                },
+                format="json"
+            )
 
         self.assertEqual(
             response.status_code,
@@ -216,49 +218,53 @@ class NotificationTriggerTests(APITestCase):
             customer.email
         )
 
-    @patch("ticket_Api.views.send_notification_email")
-    def test_assigned_agent_reply_triggers_email(self, mock_email):
-        customer = self.create_user(
-            "reply_customer",
-            UserProfile.Role.CUSTOMER
-        )
+        @patch("ticket_Api.views.send_notification_email")
+        def test_assigned_agent_reply_triggers_email(self, mock_email):
+            customer = self.create_user(
+                "reply_customer",
+                UserProfile.Role.CUSTOMER
+            )
 
-        agent = self.create_user(
-            "reply_agent",
-            UserProfile.Role.AGENT
-        )
+            agent = self.create_user(
+                "reply_agent",
+                UserProfile.Role.AGENT
+            )
 
-        complaint = Complaint.objects.create(
-            customer=customer,
-            subject="Payment issue",
-            description="Payment was deducted but order was not confirmed.",
-            category="BILLING"
-        )
+            complaint = Complaint.objects.create(
+                customer=customer,
+                subject="Payment issue",
+                description="Payment was deducted but order was not confirmed.",
+                category="BILLING"
+            )
 
-        ticket = Ticket.objects.create(
-            complaint=complaint,
-            customer=customer,
-            assigned_agent=agent,
-            subject=complaint.subject,
-            description=complaint.description,
-            category="BILLING"
-        )
+            ticket = Ticket.objects.create(
+                complaint=complaint,
+                customer=customer,
+                assigned_agent=agent,
+                subject=complaint.subject,
+                description=complaint.description,
+                category="BILLING"
+            )
 
-        self.client.force_authenticate(user=agent)
+            self.client.force_authenticate(user=agent)
 
-        response = self.client.post(
-            f"/api/tickets/{ticket.id}/messages/",
-            {
-                "message": "We are investigating your payment issue."
-            },
-            format="json"
-        )
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.post(
+                    f"/api/tickets/{ticket.id}/messages/",
+                    {
+                        "message": "We are investigating your payment issue."
+                    },
+                    format="json"
+                )
 
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+            self.assertEqual(
+                response.status_code,
+                status.HTTP_201_CREATED
+            )
 
-        mock_email.assert_called_once()
+            mock_email.assert_called_once()
 
-        self.assertEqual(
-            mock_email.call_args.kwargs["recipient_email"],
-            customer.email
-        )
+            self.assertEqual(
+                mock_email.call_args.kwargs["recipient_email"],
+                customer.email
+            )

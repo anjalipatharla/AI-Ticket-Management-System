@@ -98,6 +98,12 @@ class ComplaintCreateView(generics.CreateAPIView):
             ai_sentiment=ai_result["sentiment"],
             ai_summary=ai_result["summary"]
         )
+        logger.info(
+            "Complaint created successfully. complaint_id=%s user_id=%s category=%s",
+            complaint.id,
+            request.user.id,
+            complaint.category
+        )
         log_audit_event(
             request=request,
             action="COMPLAINT_CREATED",
@@ -144,6 +150,8 @@ class MyComplaintsView(generics.ListAPIView):
     def get_queryset(self):
         return Complaint.objects.filter(
             customer=self.request.user
+        ).select_related(
+            "customer"
         ).order_by("-created_at")
 
 
@@ -326,6 +334,13 @@ class ConvertComplaintToTicketView(APIView):
                     recipient_email=complaint.customer.email,
                 )
             )
+            logger.info(
+                "Complaint converted into ticket successfully. "
+                "complaint_id=%s ticket_number=%s agent_id=%s",
+                complaint.id,
+                ticket.ticket_number,
+                request.user.id
+            )
 
         return Response(
             TicketSerializer(ticket).data,
@@ -350,23 +365,43 @@ class TicketListView(generics.ListAPIView):
         if profile.role == UserProfile.Role.CUSTOMER:
             return Ticket.objects.filter(
                 customer=user
+            ).select_related(
+                "complaint",
+                "customer",
+                "assigned_agent"
             ).order_by("-created_at")
 
         if profile.role == UserProfile.Role.AGENT:
             return Ticket.objects.filter(
                 assigned_agent=user
+            ).select_related(
+                "complaint",
+                "customer",
+                "assigned_agent"
             ).order_by("-created_at")
 
         if profile.role == UserProfile.Role.ADMIN:
-            return Ticket.objects.all().order_by("-created_at")
+            return Ticket.objects.select_related(
+                "complaint",
+                "customer",
+                "assigned_agent"
+            ).order_by("-created_at")
 
         return Ticket.objects.none()
 
-
 # Helper function: Check whether a user can access a ticket
+
+
 def get_accessible_ticket(user, ticket_id):
 
-    ticket = get_object_or_404(Ticket, pk=ticket_id)
+    ticket = get_object_or_404(
+        Ticket.objects.select_related(
+            "complaint",
+            "customer",
+            "assigned_agent"
+        ),
+        pk=ticket_id
+    )
     profile = getattr(user, "profile", None)
 
     if not profile:
@@ -468,6 +503,7 @@ class TicketMessageListCreateView(APIView):
                             f"SLA status: {sla.response_status}."
                         )
                     )
+
                     log_audit_event(
                         request=request,
                         action="FIRST_RESPONSE_RECORDED",
@@ -478,6 +514,27 @@ class TicketMessageListCreateView(APIView):
                             "response_status": sla.response_status
                         }
                     )
+
+                    # Log first response only after transaction commits
+                    transaction.on_commit(
+                        lambda response_status=sla.response_status: logger.info(
+                            "First response recorded through ticket messaging. "
+                            "ticket_number=%s agent_id=%s response_status=%s",
+                            ticket.ticket_number,
+                            request.user.id,
+                            response_status
+                        )
+                    )
+
+        # Log successful message creation after transaction commits
+        logger.info(
+            "Ticket message created successfully. "
+            "message_id=%s ticket_number=%s sender_id=%s",
+            message.id,
+            ticket.ticket_number,
+            request.user.id
+        )
+
         # Notify customer only after the database transaction commits
         if (
             profile
@@ -499,6 +556,7 @@ class TicketMessageListCreateView(APIView):
                     recipient_email=ticket.customer.email,
                 )
             )
+
         return Response(
             TicketMessageSerializer(message).data,
             status=status.HTTP_201_CREATED
@@ -578,7 +636,14 @@ class TicketUpdateView(APIView):
 
     def patch(self, request, ticket_id):
 
-        ticket = get_object_or_404(Ticket, pk=ticket_id)
+        ticket = get_object_or_404(
+            Ticket.objects.select_related(
+                "complaint",
+                "customer",
+                "assigned_agent"
+            ),
+            pk=ticket_id
+        )
 
         profile = getattr(request.user, "profile", None)
         role = profile.role if profile else None
@@ -742,6 +807,16 @@ class TicketUpdateView(APIView):
                         "new_status": ticket.status
                     }
                 )
+                transaction.on_commit(
+                    lambda old=old_status, new=ticket.status: logger.info(
+                        "Ticket status updated successfully. "
+                        "ticket_number=%s old_status=%s new_status=%s user_id=%s",
+                        ticket.ticket_number,
+                        old,
+                        new,
+                        request.user.id
+                    )
+                )
 
             # Record priority changes
             if old_priority != ticket.priority:
@@ -761,6 +836,16 @@ class TicketUpdateView(APIView):
                         "old_priority": old_priority,
                         "new_priority": ticket.priority
                     }
+                )
+                transaction.on_commit(
+                    lambda old=old_priority, new=ticket.priority: logger.info(
+                        "Ticket priority updated successfully. "
+                        "ticket_number=%s old_priority=%s new_priority=%s user_id=%s",
+                        ticket.ticket_number,
+                        old,
+                        new,
+                        request.user.id
+                    )
                 )
             # Notify customer when ticket status changes
             if old_status != ticket.status:
@@ -800,7 +885,14 @@ class TicketAssignmentView(APIView):
                 status=status.HTTP_403_FORBIDDEN
             )
 
-        ticket = get_object_or_404(Ticket, pk=ticket_id)
+        ticket = get_object_or_404(
+            Ticket.objects.select_related(
+                "complaint",
+                "customer",
+                "assigned_agent"
+            ),
+            pk=ticket_id
+        )
 
         serializer = TicketAssignmentSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -887,6 +979,16 @@ class TicketAssignmentView(APIView):
                         recipient_email=old_agent.email,
                     )
 
+            def log_assignment_success():
+                logger.info(
+                    "Ticket reassigned successfully. "
+                    "ticket_number=%s previous_agent_id=%s new_agent_id=%s admin_id=%s",
+                    ticket.ticket_number,
+                    old_agent.id,
+                    new_agent.id,
+                    request.user.id
+                )
+            transaction.on_commit(log_assignment_success)
             transaction.on_commit(send_assignment_notifications)
         return Response(
             TicketSerializer(ticket).data,
@@ -921,6 +1023,8 @@ class TicketHistoryView(APIView):
 
     # 10. Assigned Agent records the first response
 
+
+# 10. Assigned Agent records the first response
 
 class FirstResponseView(APIView):
 
@@ -990,6 +1094,7 @@ class FirstResponseView(APIView):
                 new_value=first_response_time.isoformat(),
                 comment=f"First response recorded. SLA status: {sla.response_status}."
             )
+
             log_audit_event(
                 request=request,
                 action="FIRST_RESPONSE_RECORDED",
@@ -1000,6 +1105,15 @@ class FirstResponseView(APIView):
                     "response_status": sla.response_status
                 }
             )
+
+        # Log success after the transaction commits
+        logger.info(
+            "Ticket first response recorded successfully. "
+            "ticket_number=%s agent_id=%s response_status=%s",
+            ticket.ticket_number,
+            request.user.id,
+            sla.response_status
+        )
 
         return Response(
             {
