@@ -1,4 +1,11 @@
+from rest_framework import serializers
+from rest_framework_simplejwt.token_blacklist.models import (
+    BlacklistedToken,
+    OutstandingToken,
+)
 from .serializers import (
+    AgentManagementSerializer,
+    CustomerManagementSerializer,
     EmailOrUsernameTokenObtainPairSerializer,
     ForgotPasswordSerializer,
     GoogleLinkSerializer,
@@ -254,3 +261,199 @@ class RefreshView(TokenRefreshView):
     permission_classes = [AllowAny]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "token_refresh"
+
+
+class AdminAgentListCreateView(generics.ListCreateAPIView):
+    permission_classes = [IsAuthenticated, IsApplicationAdmin]
+    serializer_class = AgentManagementSerializer
+
+    def get_queryset(self):
+        return (
+            UserProfile.objects
+            .filter(role=UserProfile.Role.AGENT)
+            .select_related("user")
+            .order_by("-created_at")
+        )
+
+    def perform_create(self, serializer):
+        profile = serializer.save()
+
+        logger.info(
+            "Agent created successfully. agent_id=%s admin_id=%s",
+            profile.user_id,
+            self.request.user.id,
+        )
+
+
+class AdminAgentDetailView(generics.RetrieveUpdateAPIView):
+    permission_classes = [IsAuthenticated, IsApplicationAdmin]
+    serializer_class = AgentManagementSerializer
+    http_method_names = ["get", "patch", "head", "options"]
+
+    def get_queryset(self):
+        return (
+            UserProfile.objects
+            .filter(role=UserProfile.Role.AGENT)
+            .select_related("user")
+        )
+
+    def perform_update(self, serializer):
+        profile = serializer.save()
+
+        logger.info(
+            "Agent updated successfully. agent_id=%s admin_id=%s",
+            profile.user_id,
+            self.request.user.id,
+        )
+
+
+class AdminAgentStatusView(APIView):
+    permission_classes = [IsAuthenticated, IsApplicationAdmin]
+
+    @transaction.atomic
+    def patch(self, request, user_id):
+        if set(request.data.keys()) != {"is_active"}:
+            return Response(
+                {"detail": "Submit only the is_active field."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        status_serializer = serializers.Serializer(
+            data=request.data
+        )
+        status_serializer.fields["is_active"] = serializers.BooleanField()
+        status_serializer.is_valid(raise_exception=True)
+
+        is_active = status_serializer.validated_data["is_active"]
+
+        profile = get_object_or_404(
+            UserProfile.objects.select_for_update().select_related("user"),
+            user_id=user_id,
+            role=UserProfile.Role.AGENT,
+        )
+
+        user = profile.user
+
+        if user.is_active == is_active:
+            return Response(
+                {
+                    "message": "Agent status is already up to date.",
+                    "user_id": user.id,
+                    "is_active": user.is_active,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        user.is_active = is_active
+        user.save(update_fields=["is_active"])
+
+        if not is_active:
+            for outstanding_token in OutstandingToken.objects.filter(
+                user=user
+            ):
+                BlacklistedToken.objects.get_or_create(
+                    token=outstanding_token
+                )
+
+        logger.info(
+            "Agent status changed. agent_id=%s is_active=%s admin_id=%s",
+            user.id,
+            is_active,
+            request.user.id,
+        )
+
+        return Response(
+            {
+                "message": (
+                    "Agent activated successfully."
+                    if is_active
+                    else "Agent deactivated successfully."
+                ),
+                "user_id": user.id,
+                "is_active": user.is_active,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class AdminCustomerListView(generics.ListAPIView):
+    permission_classes = [IsAuthenticated, IsApplicationAdmin]
+    serializer_class = CustomerManagementSerializer
+
+    def get_queryset(self):
+        return UserProfile.objects.filter(
+            role=UserProfile.Role.CUSTOMER
+        ).select_related("user").order_by("-created_at")
+
+
+class AdminCustomerDetailView(generics.RetrieveUpdateAPIView):
+    permission_classes = [IsAuthenticated, IsApplicationAdmin]
+    serializer_class = CustomerManagementSerializer
+    http_method_names = ["get", "patch", "head", "options"]
+
+    def get_queryset(self):
+        return UserProfile.objects.filter(
+            role=UserProfile.Role.CUSTOMER
+        ).select_related("user")
+
+
+class AdminCustomerStatusView(APIView):
+    permission_classes = [IsAuthenticated, IsApplicationAdmin]
+
+    @transaction.atomic
+    def patch(self, request, user_id):
+        if set(request.data.keys()) != {"is_active"}:
+            return Response(
+                {"detail": "Submit only the is_active field."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        status_field = serializers.BooleanField()
+        is_active = status_field.run_validation(
+            request.data["is_active"]
+        )
+
+        profile = get_object_or_404(
+            UserProfile.objects.select_for_update().select_related("user"),
+            user_id=user_id,
+            role=UserProfile.Role.CUSTOMER,
+        )
+
+        user = profile.user
+
+        if user.is_active == is_active:
+            return Response({
+                "message": (
+                    "Customer is already active."
+                    if is_active
+                    else "Customer is already inactive."
+                ),
+                "user_id": user.id,
+                "is_active": user.is_active,
+            })
+
+        user.is_active = is_active
+        user.save(update_fields=["is_active"])
+
+        if not is_active:
+            for outstanding_token in OutstandingToken.objects.filter(user=user):
+                BlacklistedToken.objects.get_or_create(
+                    token=outstanding_token
+                )
+
+        logger.info(
+            "Customer status updated. customer_id=%s admin_id=%s is_active=%s",
+            user.id,
+            request.user.id,
+            is_active,
+        )
+
+        return Response({
+            "message": (
+                "Customer activated successfully."
+                if is_active
+                else "Customer deactivated successfully."
+            ),
+            "user_id": user.id,
+            "is_active": user.is_active,
+        })

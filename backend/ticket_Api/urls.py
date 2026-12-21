@@ -28,6 +28,7 @@ from .views import (
     TicketMessageListCreateView,
     AIReplyGenerationView,
     AuditLogListView,
+    ComplaintDetailView,
 )
 
 urlpatterns = [
@@ -40,6 +41,10 @@ urlpatterns = [
          name="pending-complaints"),
     path("complaints/<int:complaint_id>/convert/",
          ConvertComplaintToTicketView.as_view(), name="convert-complaint"),
+    path(
+        "complaints/<int:complaint_id>/",
+        ComplaintDetailView.as_view(),
+        name="complaint-detail"),
 
     # Ticket APIs
     path("tickets/", TicketListView.as_view(), name="ticket-list"),

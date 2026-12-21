@@ -1,0 +1,116 @@
+
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
+
+@import "tailwindcss";
+
+/* ========================================
+   MOSS & PAPER — APPLICATION DESIGN SYSTEM
+   ======================================== */
+
+@theme {
+  --color-paper: #F5F0E5;
+  --color-canvas: #FFFCF6;
+  --color-terracotta: #B64F32;
+  --color-terracotta-dark: #963E27;
+  --color-clay: #D18B6B;
+  --color-beige: #E8DDCA;
+  --color-charcoal: #34332F;
+  --color-muted: #898477;
+  --color-sage: #A8A58D;
+  --color-border: #E3DBCD;
+
+  --font-sans: "DM Sans", sans-serif;
+  --font-heading: "Manrope", sans-serif;
+
+  --radius-card: 14px;
+}
+
+/* ========================================
+   GLOBAL STYLES
+   ======================================== */
+
+:root {
+  font-family: "DM Sans", sans-serif;
+  color: #34332F;
+  background: #F5F0E5;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  --app-background: #F5F0E5;
+  --app-surface: #FFFCF6;
+  --app-primary: #B64F32;
+  --app-primary-hover: #963E27;
+  --app-text: #34332F;
+  --app-muted: #898477;
+  --app-border: #E3DBCD;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: var(--app-background);
+  color: var(--app-text);
+  font-family: "DM Sans", sans-serif;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: "Manrope", sans-serif;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+::selection {
+  background: #E8B49E;
+  color: #34332F;
+}
+
+/* Consistent scrollbar */
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F5F0E5;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #C9BBA6;
+  border-radius: 20px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #B64F32;
+}

@@ -154,8 +154,61 @@ class MyComplaintsView(generics.ListAPIView):
             "customer"
         ).order_by("-created_at")
 
+# 3. Users view an individual complaint according to their role
 
+
+class ComplaintDetailView(APIView):
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, complaint_id):
+
+        complaint = get_object_or_404(
+            Complaint.objects.select_related("customer"),
+            pk=complaint_id
+        )
+
+        profile = getattr(request.user, "profile", None)
+
+        if not profile:
+            raise PermissionDenied(
+                "User profile not found."
+            )
+
+        # Customers can view only their own complaints
+        if profile.role == UserProfile.Role.CUSTOMER:
+            if complaint.customer_id != request.user.id:
+                raise PermissionDenied(
+                    "You cannot access this complaint."
+                )
+
+        # Agents can view complaints linked to tickets assigned to them
+        elif profile.role == UserProfile.Role.AGENT:
+            assigned_ticket_exists = Ticket.objects.filter(
+                complaint=complaint,
+                assigned_agent=request.user
+            ).exists()
+
+            if not assigned_ticket_exists:
+                raise PermissionDenied(
+                    "This complaint is not assigned to you."
+                )
+
+        # Admins can view all complaints
+        elif profile.role != UserProfile.Role.ADMIN:
+            raise PermissionDenied(
+                "You do not have permission to view this complaint."
+            )
+
+        serializer = ComplaintSerializer(complaint)
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )
 # 3. Agent views pending customer complaints
+
+
 class PendingComplaintsView(generics.ListAPIView):
 
     serializer_class = ComplaintSerializer
@@ -1297,6 +1350,8 @@ class KnowledgeCategoryDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 class KnowledgeArticleDetailView(generics.RetrieveUpdateDestroyAPIView):
 
+    serializer_class = KnowledgeArticleSerializer
+
     def retrieve(self, request, *args, **kwargs):
         article = self.get_object()
 
@@ -1304,10 +1359,10 @@ class KnowledgeArticleDetailView(generics.RetrieveUpdateDestroyAPIView):
             views_count=F("views_count") + 1
         )
 
+        article.refresh_from_db(fields=["views_count"])
+
         serializer = self.get_serializer(article)
         return Response(serializer.data)
-
-    serializer_class = KnowledgeArticleSerializer
 
     def get_queryset(self):
 
@@ -1379,6 +1434,9 @@ class KnowledgeArticleDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 
 class FAQDetailView(generics.RetrieveUpdateDestroyAPIView):
+
+    serializer_class = FAQSerializer
+
     def retrieve(self, request, *args, **kwargs):
         faq = self.get_object()
 
@@ -1386,10 +1444,10 @@ class FAQDetailView(generics.RetrieveUpdateDestroyAPIView):
             views_count=F("views_count") + 1
         )
 
+        faq.refresh_from_db(fields=["views_count"])
+
         serializer = self.get_serializer(faq)
         return Response(serializer.data)
-
-    serializer_class = FAQSerializer
 
     def get_queryset(self):
 

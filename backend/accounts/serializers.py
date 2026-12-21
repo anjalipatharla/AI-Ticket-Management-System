@@ -419,3 +419,196 @@ class GoogleLinkSerializer(GoogleTokenSerializer):
             raise serializers.ValidationError({
                 "detail": "This Google account could not be linked. Please retry."
             })
+
+
+class AgentManagementSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(
+        source="user.username",
+        max_length=150,
+    )
+    first_name = serializers.CharField(
+        source="user.first_name",
+        max_length=150,
+    )
+    last_name = serializers.CharField(
+        source="user.last_name",
+        max_length=150,
+        required=False,
+        allow_blank=True,
+    )
+    email = serializers.EmailField(source="user.email")
+    password = serializers.CharField(
+        write_only=True,
+        required=False,
+        validators=[validate_password],
+    )
+    is_active = serializers.BooleanField(
+        source="user.is_active",
+        required=False,
+    )
+
+    class Meta:
+        model = UserProfile
+        fields = [
+            "id",
+            "username",
+            "first_name",
+            "last_name",
+            "email",
+            "password",
+            "phone_number",
+            "is_active",
+            "created_at",
+        ]
+        read_only_fields = ["id", "created_at"]
+
+    def validate(self, attrs):
+        user_data = attrs.get("user", {})
+
+        if not self.instance and not attrs.get("password"):
+            raise serializers.ValidationError({
+                "password": "Password is required when creating an agent."
+            })
+
+        username = user_data.get("username")
+        if username:
+            users = User.objects.filter(username__iexact=username)
+            if self.instance:
+                users = users.exclude(pk=self.instance.user_id)
+            if users.exists():
+                raise serializers.ValidationError({
+                    "username": "This username is already taken."
+                })
+
+        email = user_data.get("email")
+        if email:
+            users = User.objects.filter(email__iexact=email)
+            if self.instance:
+                users = users.exclude(pk=self.instance.user_id)
+            if users.exists():
+                raise serializers.ValidationError({
+                    "email": "This email is already registered."
+                })
+
+        return attrs
+
+    @transaction.atomic
+    def create(self, validated_data):
+        user_data = validated_data.pop("user", {})
+        password = validated_data.pop("password")
+        phone_number = validated_data.pop("phone_number", None)
+
+        user = User.objects.create_user(
+            password=password,
+            **user_data,
+        )
+
+        profile = user.profile
+        profile.role = UserProfile.Role.AGENT
+        profile.phone_number = phone_number
+        profile.save(update_fields=[
+            "role",
+            "phone_number",
+            "updated_at",
+        ])
+
+        return profile
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        user_data = validated_data.pop("user", {})
+        password = validated_data.pop("password", None)
+
+        for field, value in user_data.items():
+            setattr(instance.user, field, value)
+
+        if password:
+            instance.user.set_password(password)
+
+        if user_data or password:
+            instance.user.save()
+
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+
+        instance.save()
+        return instance
+
+
+class CustomerManagementSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(
+        source="user.username",
+        max_length=150,
+    )
+    first_name = serializers.CharField(
+        source="user.first_name",
+        max_length=150,
+    )
+    last_name = serializers.CharField(
+        source="user.last_name",
+        max_length=150,
+        required=False,
+        allow_blank=True,
+    )
+    email = serializers.EmailField(source="user.email")
+    is_active = serializers.BooleanField(
+        source="user.is_active",
+        read_only=True,
+    )
+
+    class Meta:
+        model = UserProfile
+        fields = [
+            "id",
+            "username",
+            "first_name",
+            "last_name",
+            "email",
+            "phone_number",
+            "is_active",
+            "created_at",
+        ]
+        read_only_fields = ["id", "created_at"]
+
+    def validate(self, attrs):
+        user_data = attrs.get("user", {})
+
+        username = user_data.get("username")
+        if username:
+            users = User.objects.filter(username__iexact=username)
+            if self.instance:
+                users = users.exclude(pk=self.instance.user_id)
+
+            if users.exists():
+                raise serializers.ValidationError({
+                    "username": "This username is already taken."
+                })
+
+        email = user_data.get("email")
+        if email:
+            users = User.objects.filter(email__iexact=email)
+            if self.instance:
+                users = users.exclude(pk=self.instance.user_id)
+
+            if users.exists():
+                raise serializers.ValidationError({
+                    "email": "This email is already registered."
+                })
+
+        return attrs
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        user_data = validated_data.pop("user", {})
+
+        for field, value in user_data.items():
+            setattr(instance.user, field, value)
+
+        if user_data:
+            instance.user.save()
+
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+
+        instance.save()
+        return instance
