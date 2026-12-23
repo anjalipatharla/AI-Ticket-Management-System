@@ -69,7 +69,7 @@ function PendingComplaints() {
   };
 
   useEffect(() => {
-    fetchComplaints();
+    Promise.resolve().then(() => fetchComplaints());
   }, []);
 
   const handleConvert = async (complaint) => {
