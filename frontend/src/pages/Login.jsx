@@ -1,5 +1,5 @@
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate, Link } from "react-router-dom";
 
 export default function Login() {
@@ -15,7 +15,7 @@ export default function Login() {
   const API_BASE = "http://127.0.0.1:8000/api";
 
   // Common function for saving tokens, fetching profile and redirecting.
-  async function completeLogin(access, refresh) {
+  const completeLogin = useCallback(async (access, refresh) => {
     if (!access || !refresh) {
       throw new Error("Authentication tokens were not received.");
     }
@@ -61,7 +61,7 @@ export default function Login() {
     localStorage.setItem("user_profile", JSON.stringify(profileData));
 
     navigate(dashboardRoutes[role], { replace: true });
-  }
+  }, [navigate]);
 
   // Clear authentication data if login fails.
   function clearAuthentication() {
@@ -173,7 +173,7 @@ export default function Login() {
       cancelled = true;
       googleScript?.removeEventListener("load", initializeGoogle);
     };
-  }, [navigate]);
+  }, [navigate, completeLogin]);
 
   // Existing username/password login.
   async function handleLogin(event) {
