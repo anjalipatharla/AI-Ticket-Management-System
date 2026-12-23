@@ -12,6 +12,8 @@ A full-stack, role-based customer support and ticket management application buil
 - [Prerequisites](#prerequisites)
 - [Backend Setup](#backend-setup)
 - [Frontend Setup](#frontend-setup)
+- [Docker Development Setup](#docker-development-setup)
+- [Continuous Integration](#continuous-integration)
 - [Environment Variables](#environment-variables)
 - [Application Roles and Access Control](#application-roles-and-access-control)
 - [Implemented API Endpoints](#implemented-api-endpoints)
@@ -473,3 +475,78 @@ npm run build
 ## Repository
 
 [AI-Ticket-Management-System on GitHub](https://github.com/anjalipatharla/AI-Ticket-Management-System)
+
+
+## Docker Development Setup
+
+This Docker Compose configuration is for **local development**. It starts MySQL, the Django API, and the React/Vite development server.
+
+### Prerequisites
+
+- Docker Desktop with Docker Compose v2.
+
+### 1. Create the root Docker environment file
+
+Run from the repository root:
+
+```powershell
+Copy-Item .env.docker.example .env
+```
+
+Edit the root `.env` and replace the example `DB_PASSWORD` with a strong local password.
+
+### 2. Create the backend environment file
+
+```powershell
+Copy-Item backend/.env.example backend/.env
+```
+
+Set a private Django `SECRET_KEY` in `backend/.env`. The Compose configuration supplies the database connection values to the backend container. Keep both environment files private and never commit real credentials.
+
+### 3. Build and start the application
+
+From the repository root:
+
+```powershell
+docker compose up --build
+```
+
+Open:
+
+- Frontend: http://localhost:5173
+- Backend API: http://localhost:8000/api/
+
+### 4. Apply migrations
+
+Open another terminal in the repository root:
+
+```powershell
+docker compose exec backend python manage.py migrate
+```
+
+To create an administrator account:
+
+```powershell
+docker compose exec backend python manage.py createsuperuser
+```
+
+Stop the services with `Ctrl+C` or run:
+
+```powershell
+docker compose down
+```
+
+To also delete the local MySQL data volume, run `docker compose down -v`. This permanently removes the database data.
+
+**Note:** The Compose setup uses the MySQL root account for local development simplicity. Do not use this database configuration as-is in production. Production deployment requires a least-privilege database user, hardened Django settings, HTTPS, and a production application server.
+
+## Continuous Integration
+
+The GitHub Actions workflow is located at `.github/workflows/backend-auth-tests.yml`. It is configured to run on pushes to the listed development branches and on pull requests targeting `main`.
+
+The workflow contains two jobs:
+
+- **Backend checks:** starts a MySQL 8 service, installs Python dependencies, runs `python manage.py check`, and executes `python manage.py test`.
+- **Frontend checks:** installs dependencies using `npm ci`, runs `npm run lint`, and runs `npm run build`.
+
+CI uses placeholder values for external credentials; it does not require personal Google OAuth or Gemini API keys. A committed workflow is not proof that the checks pass. Verify the latest run in the repository's **Actions** tab before describing the pipeline as passing or adding it as a verified resume achievement.
