@@ -158,17 +158,6 @@ function TicketDetails() {
     };
   }, [ticketId]);
 
-  const getStatusStyle = (status) => {
-    const styles = {
-      OPEN: "bg-[#F5E5DF] text-[#A94B32]",
-      IN_PROGRESS: "bg-[#F5EDD9] text-[#96712D]",
-      RESOLVED: "bg-[#E8EBDD] text-[#687B50]",
-      CLOSED: "bg-[#EAE5DC] text-[#777064]",
-    };
-
-    return styles[status] || "bg-[#EAE5DC] text-[#777064]";
-  };
-
   const getPriorityStyle = (priority) => {
     const styles = {
       HIGH: "bg-[#F5E5DF] text-[#A94B32]",
