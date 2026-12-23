@@ -74,7 +74,7 @@ function MyTickets() {
   }, []);
 
   useEffect(() => {
-    loadTickets();
+    Promise.resolve().then(() => loadTickets());
   }, [loadTickets]);
 
   const filteredTickets = useMemo(() => {
