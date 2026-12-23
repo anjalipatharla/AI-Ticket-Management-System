@@ -24,7 +24,7 @@ async function fetchAPI(endpoint) {
   const response = await apiFetch(endpoint);
 
   const text = await response.text();
-  let data = {};
+  let data;
 
   try {
     data = text ? JSON.parse(text) : {};
@@ -181,7 +181,7 @@ function Dashboard() {
 
   // Initial dashboard loading
   useEffect(() => {
-    loadDashboard();
+    Promise.resolve().then(() => loadDashboard());
   }, [loadDashboard]);
 
   // Sign out
