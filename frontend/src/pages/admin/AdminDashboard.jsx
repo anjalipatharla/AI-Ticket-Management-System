@@ -222,7 +222,7 @@ export default function AdminDashboard() {
   }
 
   useEffect(() => {
-    fetchData();
+    Promise.resolve().then(() => fetchData());
     // fetchData is intentionally called once when the dashboard mounts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
